@@ -3,8 +3,16 @@ import 'package:flutter/foundation.dart';
 import '../models/item.dart';
 import '../models/chat.dart';
 import '../models/community.dart';
+import '../services/api_client.dart';
 
 class AppState with ChangeNotifier {
+  // 백엔드 데모 시드 유저(demo@example.com, DataSeeder 3번째 저장 -> id 3)로 로그인된 것으로 취급.
+  // 실제 로그인 화면 연동 전까지 임시로 고정.
+  static const int currentUserId = 3;
+
+  bool isLoadingItems = false;
+  bool isBackendConnected = false;
+
   // --- User Profile & ESG Metrics ---
   String userName = '미정';
   String userAddress = '역삼1동';
@@ -167,6 +175,31 @@ class AppState with ChangeNotifier {
         ],
       ),
     );
+
+    // 앱 구동 시 백엔드 연결을 시도해 실 데이터로 교체 (실패하면 위 목업 데이터 유지).
+    loadItemsFromApi();
+  }
+
+  // --- Backend API Connection ---
+
+  // 앱 시작 시 백엔드에서 실제 물품 목록을 불러와 목업 데이터를 대체한다.
+  // 백엔드가 꺼져 있어도(데모 중 서버 미기동) 목업 데이터로 계속 동작하도록 실패 시 조용히 무시.
+  Future<void> loadItemsFromApi() async {
+    isLoadingItems = true;
+    notifyListeners();
+    try {
+      final data = await ApiClient.get('/items') as List;
+      _items
+        ..clear()
+        ..addAll(data.map((e) => Item.fromJson(e as Map<String, dynamic>)));
+      isBackendConnected = true;
+    } catch (e) {
+      debugPrint('[AppState] /items 조회 실패, 목업 데이터 유지: $e');
+      isBackendConnected = false;
+    } finally {
+      isLoadingItems = false;
+      notifyListeners();
+    }
   }
 
   // --- Operations & Mutations ---
@@ -185,6 +218,22 @@ class AppState with ChangeNotifier {
   void registerItem(Item item) {
     _items.insert(0, item);
     notifyListeners();
+
+    ApiClient.post('/items', item.toCreateJson(currentUserId)).then((data) {
+      // 서버가 발급한 실제 id로 교체해야 이후 대여 신청 API 호출이 맞물린다.
+      final serverItem = Item.fromJson(data as Map<String, dynamic>);
+      final idx = _items.indexWhere((i) => i.id == item.id);
+      if (idx != -1) {
+        _items[idx] = serverItem.copyWith(
+          mapX: item.mapX,
+          mapY: item.mapY,
+          ownerAddress: item.ownerAddress,
+        );
+        notifyListeners();
+      }
+    }).catchError((e) {
+      debugPrint('[AppState] registerItem API 실패(로컬 상태만 반영됨): $e');
+    });
   }
 
   // 3. Rent Item (Screen 4)
@@ -196,6 +245,20 @@ class AppState with ChangeNotifier {
       _items[idx].rentEndDate = end;
       notifyListeners();
     }
+
+    final numericId = int.tryParse(itemId);
+    if (numericId == null) {
+      // 로컬에서만 등록되고 아직 서버 id를 받지 못한 아이템은 대여 API 호출을 건너뛴다.
+      return;
+    }
+    ApiClient.post('/rentals', {
+      'itemId': numericId,
+      'renterId': currentUserId,
+      'startDate': start.toIso8601String().substring(0, 10),
+      'endDate': end.toIso8601String().substring(0, 10),
+    }).catchError((e) {
+      debugPrint('[AppState] rentItem API 실패(로컬 상태만 반영됨): $e');
+    });
   }
 
   // 4. Update Rental State Photo (Screen 7)

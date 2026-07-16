@@ -42,6 +42,39 @@ class Item {
     this.isRentConfirmed = false,
   });
 
+  // 백엔드 ItemResponse -> 프론트 Item 매핑. 지도(mapX/mapY)와 동네(ownerAddress)는
+  // 서버에 아직 없는 필드라 id 기반으로 임시 값을 만들어 데모에서 흩뿌려 보이게 한다.
+  factory Item.fromJson(Map<String, dynamic> json) {
+    final numId = json['id'] is int ? json['id'] as int : int.tryParse(json['id'].toString()) ?? 0;
+    final images = (json['imageUrls'] as List?)?.map((e) => e.toString()).toList() ?? [];
+
+    return Item(
+      id: json['id'].toString(),
+      title: json['title'] as String? ?? '',
+      description: json['description'] as String? ?? '',
+      category: json['category'] as String? ?? '기타',
+      pricePerDay: (json['pricePerDay'] as num?)?.toInt() ?? 0,
+      deposit: (json['deposit'] as num?)?.toInt() ?? 0,
+      imageUrls: images.isEmpty ? [''] : images,
+      ownerName: json['ownerName'] as String? ?? '',
+      ownerMannerTemp: (json['ownerMannerTemp'] as num?)?.toDouble() ?? 36.5,
+      ownerAddress: '우리 동네',
+      isAvailable: (json['status'] as String? ?? 'AVAILABLE') == 'AVAILABLE',
+      mapX: 0.2 + (numId % 6) * 0.12,
+      mapY: 0.2 + ((numId ~/ 6) % 6) * 0.12,
+    );
+  }
+
+  Map<String, dynamic> toCreateJson(int ownerId) => {
+        'userId': ownerId,
+        'category': category,
+        'title': title,
+        'description': description,
+        'deposit': deposit,
+        'pricePerDay': pricePerDay,
+        'imageUrls': imageUrls.where((s) => s.isNotEmpty).toList(),
+      };
+
   Item copyWith({
     String? id,
     String? title,
